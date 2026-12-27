@@ -8,13 +8,14 @@ const options = {
     info: {
       title: 'Task Management API',
       version: '1.0.0',
-      description: 'Tasks + RBAC (JWT via cookie)'
+      description: 'Tasks + RBAC (JWT via cookie or Bearer header)'
     },
     servers: [{ url: 'http://localhost:3000' }],
     components: {
-      // Cookie-based auth scheme: expects cookie named `token`
+      // Accept either authentication transport.
       securitySchemes: {
-        cookieAuth: { type: 'apiKey', in: 'cookie', name: 'token' }
+        cookieAuth: { type: 'apiKey', in: 'cookie', name: 'token' },
+        bearerAuth: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' }
       },
       schemas: {
         ApiResponse: {
@@ -42,7 +43,7 @@ const options = {
         Task: {
           type: 'object',
           properties: {
-            id:       { type: 'integer', example: 1 },
+            id:       { type: 'string', example: '68b6e97c40d9277cb0e3e00b' },
             title:    { type: 'string',  example: 't1' },
             content:  { type: 'string',  example: 'by user' },
             dueDate:  { type: 'integer', example: 4070908800000 },
@@ -77,7 +78,7 @@ const options = {
         },
         IdParam: {
           in: 'query', name: 'id',
-          schema: { type: 'integer', example: 1 }, required: true
+          schema: { type: 'string', example: '68b6e97c40d9277cb0e3e00b' }, required: true
         },
         NewStatusParam: {
           in: 'query', name: 'status',
@@ -89,7 +90,7 @@ const options = {
         }
       }
     },
-    security: [{ cookieAuth: [] }]
+    security: [{ cookieAuth: [] }, { bearerAuth: [] }]
   },
   // Absolute path to the API route files with OpenAPI annotations
   apis: [path.join(__dirname, '../routes/*.routes.js')]

@@ -1,11 +1,11 @@
 # 📝 Task Manager — Monorepo (Backend + Mobile)
 
-A full-stack **Task Management** project:
+A full-stack **Task Management** project with a REST API, mobile client and MongoDB persistence:
 
 - **Backend** — Node.js + Express + MongoDB (JWT + RBAC, Swagger, tests)
-- **Mobile** — React Native (Expo), consuming the API with cookie-based auth
+- **Mobile** — React Native (Expo + TypeScript), consuming the API with Bearer-token authentication
 
-Built to demonstrate **clean architecture**, **security best practices**, and **production-ready API + client**.
+Built to demonstrate API design, authentication and authorization, data persistence, mobile integration and automated integration testing. The project is a portfolio application, not a production service.
 
 ---
 
@@ -38,8 +38,10 @@ Task-Management-API/
 │     ├─ navigation/             # Stack navigator
 │     ├─ screens/                # Login, Register, Tasks
 │     └─ theme/ui/hooks/...      # UI & helpers
-├─ package.json                  # Root (workspaces + scripts + overrides)
-└─ .gitignore
+├─ .github/workflows/            # Backend CI
+├─ compose.yaml                  # Local API + MongoDB containers
+├─ package.json                  # Root workspaces and scripts
+└─ package-lock.json             # Reproducible installs
 ```
 
 ---
@@ -48,7 +50,7 @@ Task-Management-API/
 
 ### Backend
 
-- 🔒 **Auth & RBAC** — Register/Login with JWT (cookie), bcrypt hashing; roles: `user` / `admin`
+- 🔒 **Auth & RBAC** — Register/Login with JWT (HttpOnly cookie or Bearer header), bcrypt hashing; public registration creates regular users only; admins are provisioned by a trusted operator
 - ✅ **Tasks**
 
   - Create / list / update status / update priority / delete
@@ -75,7 +77,7 @@ Task-Management-API/
 - 📱 **Screens**: Login, Register, Tasks
 - 🧭 **UX**: 3-dot actions per task (change Status/Priority), clear Logout, “New Task”
 - 🔎 **Filters**: status + sort (incl. `dueDate`)
-- 🔐 **Auth**: cookie + token persisted with `expo-secure-store`
+- 🔐 **Auth**: Bearer token persisted with `expo-secure-store`
 
 ---
 
@@ -97,17 +99,14 @@ git clone https://github.com/GuyBenja/Task-Management-API.git
 cd Task-Management-API
 ```
 
-### 2) Install (root + workspaces)
+### 2) Install (Node.js 22 and npm)
+
+From the repository root:
 
 ```bash
-# root
-npm install
-
-# backend
-cd backend && npm install
-
-# mobile
-cd ../mobile && npm install
+npm ci                       # all workspaces
+# or, for the API only:
+npm ci --workspace backend --include-workspace-root=false
 ```
 
 ### 3) Environment
@@ -116,11 +115,11 @@ cd ../mobile && npm install
 
 ```env
 PORT=3000
-MONGODB_CONNECTION_STRING="your-mongodb-uri"
-JWT_SECRET="your-secret-key"
+MONGODB_CONNECTION_STRING=mongodb://127.0.0.1:27017/task_manager
+JWT_SECRET=replace-with-a-long-random-secret
 
 # Security / rate limiting
-CORS_ORIGINS=*
+CORS_ORIGINS=http://localhost:3000
 RATE_WINDOW_MINUTES=15
 RATE_MAX=100
 ```
@@ -128,8 +127,8 @@ RATE_MAX=100
 #### `backend/.env.test` (for tests — separate DB)
 
 ```env
-MONGODB_CONNECTION_STRING_TEST="your-test-db-uri"
-JWT_SECRET=supersecret
+MONGODB_CONNECTION_STRING_TEST=mongodb://127.0.0.1:27017/task_manager_test
+JWT_SECRET=local-test-secret-not-for-production
 NODE_ENV=test
 ```
 
@@ -159,8 +158,7 @@ cd backend && npm start
 cd mobile
 # Prefer local CLI (avoids npx cache issues):
 npm run start -- -c
-# or explicitly:
-node ./node_modules/expo/bin/cli.js start -c
+
 ```
 
 - Press **`t`** in Expo terminal to switch to **Tunnel** if LAN doesn’t work.
@@ -172,8 +170,8 @@ node ./node_modules/expo/bin/cli.js start -c
 
 | Method | Endpoint          | Description                                      |
 | -----: | ----------------- | ------------------------------------------------ |
-|   POST | `/auth/register`  | Create user (username, password, role)           |
-|   POST | `/auth/login`     | Login → sets `token` cookie (+ returns token)    |
+|   POST | `/auth/register`  | Create regular user (username, password)           |
+|   POST | `/auth/login`     | Login → HttpOnly cookie + JWT response for Bearer auth    |
 |   POST | `/tasks/new`      | Create task (owner = current user)               |
 |    GET | `/tasks/size`     | Count tasks (by `status`)                        |
 |    GET | `/tasks/content`  | List tasks with `status`, `sortBy`, `limit/skip` |
@@ -189,6 +187,37 @@ node ./node_modules/expo/bin/cli.js start -c
 
 📖 Full schemas & examples in **Swagger** → `/api-docs`.
 
+### API quick check
+
+With the API running locally, create an account, call `/auth/login`, then use its response token to authorize protected requests with `Authorization: Bearer <token>`.
+
+```bash
+curl -X POST http://localhost:3000/auth/register \
+  -H "Content-Type: application/json" \
+  -d '{"username":"demo","password":"replace-with-a-password"}'
+
+curl -X POST http://localhost:3000/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{"username":"demo","password":"replace-with-a-password"}'
+
+# Replace <token> with the login response data.token
+curl "http://localhost:3000/tasks/content?status=ALL&limit=20&skip=0" \
+  -H "Authorization: Bearer <token>"
+```
+
+### Local Docker demo
+
+Docker and Docker Compose provide the API and MongoDB. Set a unique JWT secret in a local root `.env` file (do not commit it).
+
+```bash
+docker compose up --build
+# API: http://localhost:3000/health
+# OpenAPI: http://localhost:3000/api-docs
+docker compose down
+```
+
+The Compose configuration binds the API to loopback and keeps MongoDB internal. It is for local development, not hardened hosting. The database persists in a named volume.
+
 ---
 
 ## 🧪 Tests (Backend)
@@ -201,15 +230,17 @@ npm run test:api
 cd backend && npm test
 ```
 
-- Uses `.env.test` (separate Atlas DB).
-- Includes E2E for **auth**, **RBAC**, **pagination**.
+- Runs against an isolated MongoDB database configured in `backend/.env.test` (local MongoDB or a dedicated test instance). **Tests clear collections; never point them at a real application database.**
+- Includes integration coverage for authentication, registration role validation, cookie security, Bearer auth, ownership/RBAC and pagination.
+- GitHub Actions workflow starts an isolated MongoDB service, runs the backend test suite, and builds the backend container image.
 
 ---
 
 ## 🔐 Security Notes
 
 - **Never** commit `.env` / real Atlas URIs. If leaked — rotate credentials.
-- Use strong `JWT_SECRET`; set secure cookie flags behind HTTPS in production.
+- Use a long, randomly generated `JWT_SECRET`; authentication cookies use HttpOnly, SameSite=Lax and Secure in production. Browser deployments must use HTTPS and an explicit CORS allowlist.
+- Public registration can only create ordinary users. For a local admin demo, register normally, then a trusted database operator can promote that user in the dedicated demo database using `db.users.updateOne({ username: "demo" }, { $set: { role: "admin" } })` in mongosh. Log in again to receive a token with the new role. Never grant roles via public input.
 - Rate-limit + Helmet are enabled; tune via env vars.
 
 ---
@@ -227,7 +258,7 @@ Remove-Item -Recurse -Force "$env:LOCALAPPDATA\npm-cache\_npx" -ErrorAction Sile
 
 # run Expo using the local CLI
 cd mobile
-node .\node_modules\expo\bin\cli.js start -c
+npm run start -- -c
 ```
 
 ---
@@ -238,15 +269,14 @@ node .\node_modules\expo\bin\cli.js start -c
 - [x] E2E tests: auth, RBAC, pagination
 - [ ] Task edit endpoint (title/content/dueDate + status recompute)
 - [ ] Search & date range filters
-- [ ] Docker & docker-compose (API + Mongo)
-- [ ] CI (GitHub Actions): lint + test + optional Docker build
+- [x] Docker & Docker Compose (API + MongoDB local demo)
+- [x] CI workflow (GitHub Actions): backend integration tests + image build
 - [ ] Refresh tokens & `/auth/logout` + axios retry interceptor
 
 ---
 
 ## 👤 About
 
-I’m a junior software developer (B.Sc. in CS).
-This project demonstrates end-to-end API & Mobile implementation with robust auth, RBAC, and clean architecture.
+I’m Guy Binyamin, a software developer with a B.Sc. in Computer Science and experience building and maintaining production automation and integrations. This project demonstrates my backend and mobile development skills.
 
-- LinkedIn — [https://www.linkedin.com/in/guy-binyamin-1a4323286/](https://www.linkedin.com/in/guy-binyamin-1a4323286/)
+- [LinkedIn](https://www.linkedin.com/in/guy-binyamin-1a4323286/) · [Portfolio](https://guybenja.github.io/portfolio/)

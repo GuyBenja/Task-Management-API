@@ -16,3 +16,7 @@ mobile/src/config/env.ts
 # OS
 .DS_Store
 Thumbs.db
+
+# Tracked configuration templates
+!**/.env.example
+**/coverage
