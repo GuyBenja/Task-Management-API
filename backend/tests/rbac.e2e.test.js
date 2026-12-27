@@ -1,6 +1,13 @@
 // E2E tests for RBAC around task routes (Mongo-backed)
 const request = require('supertest');
 const app = require('../src/app');
+const bcrypt = require('bcrypt');
+const User = require('../src/models/User');
+
+// Privileged accounts are provisioned directly by trusted test setup, not public registration.
+async function createAdmin({ username, password }) {
+  await User.create({ username, password: await bcrypt.hash(password, 10), role: 'admin' });
+}
 
 // Helper to extract the "token" cookie from a response
 function cookieFrom(res) {
@@ -20,7 +27,7 @@ describe('RBAC on /tasks with cookie auth', () => {
 
     await request(app).post('/auth/register').send(u1);
     await request(app).post('/auth/register').send(u2);
-    await request(app).post('/auth/register').send(admin);
+    await createAdmin(admin);
 
     // 2) Login and capture cookies
     const u1Cookie = cookieFrom(await request(app).post('/auth/login').send(u1));
@@ -71,7 +78,7 @@ describe('RBAC on /tasks with cookie auth', () => {
 
     await request(app).post('/auth/register').send(a);
     await request(app).post('/auth/register').send(b);
-    await request(app).post('/auth/register').send(admin);
+    await createAdmin(admin);
 
     const aCookie = cookieFrom(await request(app).post('/auth/login').send(a));
     const bCookie = cookieFrom(await request(app).post('/auth/login').send(b));
@@ -123,7 +130,7 @@ describe('RBAC on /tasks with cookie auth', () => {
 
     await request(app).post('/auth/register').send(u);
     await request(app).post('/auth/register').send(v);
-    await request(app).post('/auth/register').send(admin);
+    await createAdmin(admin);
 
     const uCookie = cookieFrom(await request(app).post('/auth/login').send(u));
     const vCookie = cookieFrom(await request(app).post('/auth/login').send(v));

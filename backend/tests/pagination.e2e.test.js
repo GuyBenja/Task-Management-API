@@ -1,6 +1,13 @@
 // E2E tests for pagination (limit/skip) on /tasks/content
 const request = require('supertest');
 const app = require('../src/app');
+const bcrypt = require('bcrypt');
+const User = require('../src/models/User');
+
+// Privileged accounts are provisioned directly by trusted test setup, not public registration.
+async function createAdmin({ username, password }) {
+  await User.create({ username, password: await bcrypt.hash(password, 10), role: 'admin' });
+}
 
 // Helper to extract the "token" cookie from a response
 function cookieFrom(res) {
@@ -17,7 +24,7 @@ describe('Pagination on /tasks/content', () => {
 
     await request(app).post('/auth/register').send(u);
     await request(app).post('/auth/register').send(v);
-    await request(app).post('/auth/register').send(admin);
+    await createAdmin(admin);
 
     const uCookie = cookieFrom(await request(app).post('/auth/login').send(u));
     const vCookie = cookieFrom(await request(app).post('/auth/login').send(v));
